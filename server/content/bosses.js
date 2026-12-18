@@ -1,7 +1,7 @@
 // Bosses. Gentler early game, bigger later. Every boss has a unique drop table.
 // Patterns: charge | aim | burst | spiral | summon | slam.  tele = seconds the boss stands still, WARNING you (arrows/rings) before the attack lands.
 // Bosses are called by random events (events.js) or by crafted summon items. natural:true bosses may very rarely roam into view.
-module.exports = {
+const B = {
   slime_king: { name: 'Slime King', emoji: '👑', color: '#4f8fe0', radius: 80, hp: 700, speed: 80, dmg: 10, xp: 200, boss: true,
     patterns: [{ type: 'charge', cd: 7, dur: 0.9, speed: 3, tele: 1.1 }, { type: 'summon', cd: 10, mob: 'slime', n: 2 }],
     phases: [0.5],
@@ -63,3 +63,33 @@ module.exports = {
     drops: [{ item: 'coin', min: 300, max: 500 }, { item: 'moo_stick', chance: 0.6 }, { item: 'meat', min: 30, max: 50 }, { item: 'bovine_bonker', chance: 1 }],
     summon: null },
 };
+
+Object.assign(B, require('./bosses_extra'));
+// ---- difficulty pass: only HEAVY attacks are telegraphed (charges, slams, spirals, huge bursts); fast shots and summons are not.
+// Phase 2+ (phases[] thresholds) enrage: faster, more attacks. Phase-gated patterns carry `phase: n`.
+for (const [id, d] of Object.entries(B)) {
+  d.hp = Math.round(d.hp * 1.35); d.dmg = Math.round(d.dmg * 1.15);
+  for (const p of d.patterns) {
+    if (p.type === 'aim' || p.type === 'summon') delete p.tele;
+    else if (p.type === 'burst' && (p.count || 12) <= 16) delete p.tele;
+  }
+  let base = d.patterns.find((p) => p.type === 'aim') || d.patterns.find((p) => p.type === 'burst');
+  if (!base) { base = { speed: 360, life: 1.8, radius: 11, dmg: Math.round(d.dmg * 0.8), kind: id === 'slime_king' ? 'gel' : 'orb', color: d.color, cd: 3.4, count: 1, spread: 0.2 }; d.patterns.push({ ...base, type: 'aim' }); }
+  const proj = { speed: base.speed, life: base.life, radius: base.radius, dmg: base.dmg, kind: base.kind, color: base.color, fx: base.fx };
+  d.patterns.push({ ...proj, type: 'aim', cd: Math.max(1.3, base.cd * 0.7), count: 5, spread: 0.9, phase: 1, dmg: Math.round(base.dmg * 1.15) });
+  d.patterns.push({ ...proj, type: 'burst', cd: base.cd * 1.4, count: 22, phase: 1, speed: base.speed * 1.05 });
+  d.patterns.push({ ...proj, type: 'spiral', cd: 11, dur: 3.2, count: 3, phase: 2, tele: 0.9, speed: base.speed * 1.1 });
+  d.patterns.push({ type: 'charge', cd: 7, dur: 0.9, speed: 4, phase: 2, tele: 0.8 });
+  if (d.summon === undefined) d.summon = null;
+  d.trophy = true;
+}
+
+// ---- every boss can be summoned by offering a craftable item at ITS SHRINE (placed in the matching biome, see shared/worldgen.js) - or by using the item anywhere.
+const SUMMON = {
+  slime_king: ['Gelatinous Crown', '🫧', { slime_gel: 20, wood: 10 }], eye_of_dread: ['Suspicious Eye', '👁️', { lens: 6, slime_gel: 10 }], elder_ent: ['Heartwood Seed', '🌰', { wood: 60, mushroom: 6 }],
+  pharaoh: ['Scarab Idol', '🪲', { gold: 6, bone: 20 }], frost_titan: ['Frozen Heart', '🧊', { ice: 25, silver: 6 }], bog_horror: ['Rotten Bloom', '🥀', { venom_gland: 5, mushroom: 10, leather: 10 }],
+  magma_wyrm: ['Molten Idol', '🔥', { hellstone: 8, obsidian: 12, ember_core: 2 }], lich_king: ['Soul Lantern', '🏮', { ectoplasm: 6, bone: 30, blood_vial: 3 }], void_horror: ['Void Shard', '🔮', { crystal: 6, bloodstone: 6, ectoplasm: 4 }],
+  clockwork_colossus: ['Gear Core', '⚙️', { cobalt: 8, iron: 25, gold: 6 }], celestial_guardian: ['Starlight Sigil', '✨', { starmetal: 6, crystal: 8, ice_core: 3 }], cow_god: ['Sacred Cowbell', '🔔', { leather: 20, apple: 15, gold: 3 }],
+};
+for (const [id, [name, emoji, cost]] of Object.entries(SUMMON)) if (B[id]) B[id].summon = { ...(B[id].summon || {}), name, emoji, cost, station: 'workbench' };
+module.exports = B;
